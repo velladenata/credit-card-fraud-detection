@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+scikit-learn==1.9.0
+pandas
+numpy
+joblib
+pytest
+httpx

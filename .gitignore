@@ -13,10 +13,6 @@ __pycache__/
 # Environment variables
 .env
 
-# Model artifacts
-*.pkl
-*.joblib
-
 # Data
 *.zip
 *.csv
