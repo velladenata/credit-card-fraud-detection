@@ -1,8 +1,9 @@
-
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import joblib
 import pandas as pd
+from fastapi.middleware.cors import CORSMiddleware
+
 
 from .preprocessing import (
     RAW_FEATURES,
@@ -10,8 +11,14 @@ from .preprocessing import (
     preprocess_transaction
 )
 
-
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5500"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
 
 # Load model
 model = joblib.load("./models/fraud_detection_model.joblib")
@@ -21,6 +28,7 @@ THRESHOLD = 0.5
 
 
 # INPUT TRANSACTION
+
 
 class Transaction(BaseModel):
     Time: float
@@ -111,6 +119,7 @@ def health():
 
 # REAL-TIME INFERENCE
 
+
 @app.post("/predict")
 def realtime_inference(transaction: Transaction):
 
@@ -125,7 +134,6 @@ def realtime_inference(transaction: Transaction):
         return results[0]
 
     except Exception as e:
-
         raise HTTPException(
             status_code=400,
             detail=str(e)
