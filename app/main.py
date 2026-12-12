@@ -1,6 +1,8 @@
+
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 import joblib
+import pandas as pd
 
 from .preprocessing import (
     RAW_FEATURES,
@@ -10,8 +12,15 @@ from .preprocessing import (
 
 
 app = FastAPI()
+
+# Load model
 model = joblib.load("./models/fraud_detection_model.joblib")
+
 CLASSES = ["Not Fraud", "Fraud"]
+THRESHOLD = 0.5
+
+
+# INPUT TRANSACTION
 
 class Transaction(BaseModel):
     Time: float
@@ -45,25 +54,123 @@ class Transaction(BaseModel):
     V28: float
     Amount: float
 
+
+# SHARED PREDICTION FUNCTION
+
+def predict_transactions(transactions):
+
+    # Convert input into DataFrame
+    data = pd.DataFrame(transactions)
+
+    # Select raw features
+    data = data[RAW_FEATURES]
+
+    # Preprocessing and feature engineering
+    data = preprocess_transaction(data)
+
+    # Match model feature order
+    data = data[model.feature_names_in_]
+
+    # Model prediction
+    predictions = model.predict(data)
+    probabilities = model.predict_proba(data)
+
+    # Find fraud probability column
+    fraud_index = list(model.classes_).index(1)
+
+    results = []
+
+    for prediction, probability in zip(
+        predictions, probabilities
+    ):
+
+        prediction = int(prediction)
+        fraud_probability = float(
+            probability[fraud_index]
+        )
+
+        results.append({
+            "prediction": prediction,
+            "label": CLASSES[prediction],
+            "fraud_probability": fraud_probability
+        })
+
+    return results
+
+
+# HEALTH CHECK
+
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+
+    return {
+        "status": "ok",
+        "model": "Random Forest"
+    }
+
+
+# REAL-TIME INFERENCE
 
 @app.post("/predict")
-def predict(f: Transaction):
+def realtime_inference(transaction: Transaction):
+
     try:
-        # data = f.model_dump()
-        data = preprocess_transaction(f.model_dump())
-        data = data[model.feature_names_in_]
-        prediction = model.predict(data)[0]
-        probabilities = model.predict_proba(data)[0]
-        fraud_index = list(model.classes_).index(1)
-        fraud_probability = probabilities[fraud_index]
-        return {
-            "prediction": int(prediction),
-            "label": CLASSES[int(prediction)],
-            "fraud_probability": float(fraud_probability)
-        }
+
+        # One transaction
+        data = [transaction.model_dump()]
+
+        # Prediction
+        results = predict_transactions(data)
+
+        return results[0]
+
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+
+# BATCH INFERENCE
+
+@app.post("/predict/batch")
+def batch_inference(transactions: list[Transaction]):
+
+    try:
+
+        if len(transactions) == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Transaction data is empty"
+            )
+
+        if len(transactions) > 500:
+            raise HTTPException(
+                status_code=400,
+                detail="Maximum 500 transactions per request"
+            )
+
+        # Convert all transactions
+        data = [
+            transaction.model_dump()
+            for transaction in transactions
+        ]
+
+        # Batch prediction
+        results = predict_transactions(data)
+
+        return {
+            "total_transactions": len(results),
+            "predictions": results
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
