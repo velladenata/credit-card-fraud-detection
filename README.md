@@ -383,7 +383,7 @@ http://127.0.0.1:5500/index.html
 
 The frontend sends prediction requests to:
 
-http://localhost:8000/predict
+http://127.0.0.1:8000/predict
 
 The backend CORS configuration allows the frontend origin `http://127.0.0.1:5500`.
 
