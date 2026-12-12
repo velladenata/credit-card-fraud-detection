@@ -346,3 +346,53 @@ This project demonstrates an MLOps workflow covering data preprocessing, imbalan
 The application is deployed locally using Docker. GitHub Actions is configured to automate testing and Docker image building when changes are pushed to the repository or submitted through pull requests.
 
 The trained model artifact and development notebooks are included in the repository to support reproducibility, model development documentation, and application deployment.
+
+## 12. Frontend UI
+
+A basic web interface is available in `frontend/`, built with HTML and vanilla JavaScript. It allows users to submit a transaction and view predictions from the FastAPI backend.
+
+### Frontend Files
+
+- `frontend/index.html`: Transaction input form and prediction result display.
+- `frontend/script.js`: Input validation, API communication, and result handling.
+
+### Features
+
+- Accepts one transaction as JSON containing 30 raw features: `Time`, `V1`–`V28`, and `Amount`.
+- Checks required features, finite numeric values, and non-negative `Time` and `Amount`.
+- Sends validated transactions to `POST /predict`.
+- Displays the prediction label and model fraud score as a percentage.
+- Displays input, network, and HTTP error messages.
+
+Feature engineering is performed by the backend. Users do not need to provide `Amount_log`, `Hour_sin`, or `Hour_cos`.
+
+### Run the Frontend
+
+First, start the backend using the Docker instructions in Section 8.
+
+From the repository root, open a separate terminal and run:
+
+```powershell
+cd frontend
+python -m http.server 5500 --bind 127.0.0.1
+```
+
+Keep this terminal running and open:
+
+http://127.0.0.1:5500/index.html
+
+The frontend sends prediction requests to:
+
+http://localhost:8000/predict
+
+The backend CORS configuration allows the frontend origin `http://127.0.0.1:5500`.
+
+### Local Integration Verification
+
+The integration was manually verified with a sample transaction:
+
+- `GET /health` returned `{"status":"ok"}`.
+- A prediction request from the browser returned HTTP `200`.
+- The frontend displayed `Not Fraud` with a model fraud score of `1.87%`.
+
+This result describes the tested sample transaction.
