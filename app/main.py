@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import joblib
+
 
 from .preprocessing import (
     RAW_FEATURES,
@@ -8,10 +10,18 @@ from .preprocessing import (
     preprocess_transaction
 )
 
-
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5500"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+
 model = joblib.load("./models/fraud_detection_model.joblib")
 CLASSES = ["Not Fraud", "Fraud"]
+
 
 class Transaction(BaseModel):
     Time: float
@@ -45,9 +55,11 @@ class Transaction(BaseModel):
     V28: float
     Amount: float
 
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
 
 @app.post("/predict")
 def predict(f: Transaction):
@@ -66,4 +78,3 @@ def predict(f: Transaction):
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
-    
