@@ -126,3 +126,19 @@ def test_flags_shift_only_in_changed_feature(shifted_feature):
         else:
             assert item["ks_statistic"] == 0.0
             assert item["drift_flag"] is False
+
+
+@pytest.mark.parametrize("feature", MONITORING_FEATURES)
+def test_rejects_nullable_missing_values(feature):
+    data = pd.DataFrame({
+        column: [0.0, 1.0]
+        for column in MONITORING_FEATURES
+    })
+
+    data[feature] = pd.Series(
+        [pd.NA, 1.0],
+        dtype="Float64"
+    )
+
+    with pytest.raises(ValueError, match=rf"\b{feature}\b"):
+        validate_monitoring_data(data, "current")

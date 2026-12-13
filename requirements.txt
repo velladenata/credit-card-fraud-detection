@@ -6,4 +6,4 @@ numpy
 joblib
 pytest
 httpx
-scipi
+scipy

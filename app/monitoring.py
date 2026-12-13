@@ -46,7 +46,7 @@ def validate_monitoring_data(data: pd.DataFrame, data_name: str) -> None:
         numeric_values = values.to_numpy(dtype=float, na_value=np.nan)
 
         # memastikan data tidak mengandung nilai null atau infinite
-        if not np.isfinite(values).all():
+        if not np.isfinite(numeric_values).all():
             raise ValueError(
                 f"{data_name}: {feature} mengandung NaN atau infinity.")
 
