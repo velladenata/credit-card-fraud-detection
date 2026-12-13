@@ -2,26 +2,269 @@
 <html lang="id">
 
 <head>
-    <meta charset="UTF-8">
-    <title>Credit Card Fraud Detection</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FraudGuard — Credit Card Fraud Detection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-    <h1>Credit Card Fraud Detection</h1>
-    <p>Periksa transaksi menggunakan machine learning</p>
+  <div class="app-shell">
+    <!-- SIDEBAR KIRI -->
+    <aside class="sidebar-left">
+      <div class="logo-wrap">
+        <div class="logo-cartoon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <rect x="4" y="4" width="40" height="40" rx="14" fill="url(#logoGrad)" />
+            <path d="M24 11L34 15.2V23.5C34 29.9 29.7 35.1 24 37C18.3 35.1 14 29.9 14 23.5V15.2L24 11Z" fill="#FFFFFF" />
+            <circle cx="20.8" cy="22.5" r="1.7" fill="#0F172A" />
+            <circle cx="27.2" cy="22.5" r="1.7" fill="#0F172A" />
+            <path d="M21.2 26.5C22.2 27.9 25.8 27.9 26.8 26.5" stroke="#0EA5E9" stroke-width="2.1" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="logoGrad" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#22D3EE" />
+                <stop offset="1" stop-color="#0EA5E9" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <span class="logo-title">FraudGuard</span>
+          <span class="logo-sub">ML Detector</span>
+        </div>
+      </div>
 
-    <h2>Data transaksi</h2>
-    <label for="transaction">Masukkan transaksi (sebelum preprocessing) dalam format JSON:</label>
-    <textarea id="transaction" rows="10" cols="60"></textarea>
-    <button type="button" id="predict-button">Prediksi Transaksi</button>
+      <div class="mode-switch" role="tablist" aria-label="Mode tampilan">
+        <button type="button" class="mode-btn active" data-view="detect">Deteksi</button>
+        <button type="button" class="mode-btn" data-view="guide">Panduan</button>
+      </div>
 
-    <h2>Hasil Prediksi</h2>
-    <p id="result">Belum Ada Prediksi.</p>
+      <nav class="nav-menu" aria-label="Navigasi utama">
+        <button type="button" class="nav-item active" data-action="focus-input">
+          <span class="nav-icon" aria-hidden="true">
+            <!-- Cartoon Credit Card Icon -->
+            <svg viewBox="0 0 36 36" fill="none">
+              <rect x="3" y="8" width="30" height="20" rx="6" fill="#38BDF8" stroke="#0369A1" stroke-width="1.6" />
+              <rect x="3" y="13" width="30" height="5" fill="#0284C7" />
+              <rect x="7" y="21" width="8" height="3.5" rx="1.5" fill="#FDE047" />
+              <circle cx="26" cy="22.5" r="2.6" fill="#F97316" />
+              <circle cx="29" cy="22.5" r="2.6" fill="#FACC15" fill-opacity="0.9" />
+            </svg>
+          </span>
+          <span>Cek Transaksi</span>
+        </button>
 
+        <button type="button" class="nav-item" data-action="load-normal">
+          <span class="nav-icon" aria-hidden="true">
+            <!-- Cartoon Happy Check Badge -->
+            <svg viewBox="0 0 36 36" fill="none">
+              <circle cx="18" cy="18" r="14" fill="#A7F3D0" stroke="#059669" stroke-width="1.6" />
+              <path d="M12.5 18.5L16.2 22.2L24 14.4" stroke="#047857" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="27" cy="9" r="3" fill="#FDE047" />
+            </svg>
+          </span>
+          <span>Sampel Normal</span>
+        </button>
 
-    <script src="script.js"></script>
+        <button type="button" class="nav-item" data-action="load-fraud">
+          <span class="nav-icon" aria-hidden="true">
+            <!-- Cartoon Alert Siren -->
+            <svg viewBox="0 0 36 36" fill="none">
+              <path d="M18 6L31 28H5L18 6Z" fill="#FCA5A5" stroke="#DC2626" stroke-width="1.7" stroke-linejoin="round" />
+              <rect x="16.8" y="14" width="2.4" height="7.2" rx="1.2" fill="#991B1B" />
+              <circle cx="18" cy="24.2" r="1.5" fill="#991B1B" />
+            </svg>
+          </span>
+          <span>Sampel Fraud</span>
+        </button>
+
+        <button type="button" class="nav-item" data-action="toggle-guide">
+          <span class="nav-icon" aria-hidden="true">
+            <!-- Cartoon Open Book -->
+            <svg viewBox="0 0 36 36" fill="none">
+              <rect x="5" y="7" width="13" height="22" rx="3" fill="#DDD6FE" stroke="#7C3AED" stroke-width="1.6" />
+              <rect x="18" y="7" width="13" height="22" rx="3" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.6" />
+              <line x1="8.5" y1="13" x2="14.5" y2="13" stroke="#7C3AED" stroke-width="1.8" stroke-linecap="round" />
+              <line x1="8.5" y1="18" x2="14.5" y2="18" stroke="#7C3AED" stroke-width="1.8" stroke-linecap="round" />
+              <line x1="21.5" y1="13" x2="27.5" y2="13" stroke="#7C3AED" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span>Panduan JSON</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="api-status" class="api-pill api-checking">
+          <span class="dot"></span>
+          <span id="api-status-text">Mengecek API...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- KONTEN TENGAH -->
+    <main class="main-content">
+      <!-- Banner Atas Cerah ala Studiku -->
+      <header class="hero-banner">
+        <div class="hero-left">
+          <div class="mascot-mini" aria-hidden="true">
+            <svg viewBox="0 0 56 56" fill="none">
+              <circle cx="28" cy="28" r="24" fill="#FFFFFF" fill-opacity="0.25" />
+              <path d="M28 10L41 15.5V26.2C41 34.4 35.5 41.2 28 43.8C20.5 41.2 15 34.4 15 26.2V15.5L28 10Z" fill="#FFFFFF" />
+              <circle cx="23.5" cy="25" r="2.2" fill="#0F172A" />
+              <circle cx="32.5" cy="25" r="2.2" fill="#0F172A" />
+              <circle cx="20" cy="28.5" r="2.2" fill="#FDA4AF" fill-opacity="0.7" />
+              <circle cx="36" cy="28.5" r="2.2" fill="#FDA4AF" fill-opacity="0.7" />
+              <path d="M24 30.5C25.5 32.8 30.5 32.8 32 30.5" stroke="#0EA5E9" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div>
+            <h1>Credit Card Fraud Detection</h1>
+            <p class="hero-sub">Periksa keamanan transaksi kartu kredit dengan Machine Learning</p>
+          </div>
+        </div>
+        <span id="model-pill" class="hero-pill">Random Forest</span>
+      </header>
+
+      <!-- Kartu Input Transaksi (Gradasi Cyan Pastel) -->
+      <section class="pastel-card card-cyan" id="panel-input">
+        <div class="card-top">
+          <div>
+            <h2>Data Transaksi</h2>
+            <p class="card-sub">Masukkan 30 fitur sebelum <em>preprocessing</em> (<code>Time</code>, <code>Amount</code>, <code>V1</code>–<code>V28</code>)</p>
+          </div>
+          <span class="tag-pill tag-cyan">30 Fitur JSON</span>
+        </div>
+
+        <div class="chip-row">
+          <button type="button" class="chip chip-mint" id="sample-normal">Contoh Normal</button>
+          <button type="button" class="chip chip-rose" id="sample-fraud">Contoh Fraud</button>
+          <button type="button" class="chip chip-purple" id="format-json">Rapikan JSON</button>
+          <button type="button" class="chip chip-slate" id="clear-json">Reset</button>
+        </div>
+
+        <label for="transaction" class="sr-only">
+          Masukkan transaksi (sebelum preprocessing) dalam format JSON
+        </label>
+        <textarea
+          id="transaction"
+          rows="11"
+          spellcheck="false"
+          placeholder='{&#10;  "Time": 0,&#10;  "Amount": 149.62,&#10;  "V1": -1.3598,&#10;  ...&#10;  "V28": -0.0210&#10;}'
+        ></textarea>
+
+        <div class="cta-banner">
+          <div class="cta-text">
+            <span class="cta-hint">Siap dicek?</span>
+            <strong>Jalankan deteksi transaksi sekarang</strong>
+          </div>
+          <button type="button" id="predict-button" class="btn-cta">
+            <span class="btn-label">Prediksi Transaksi</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Kartu Hasil Prediksi (Gradasi Lavender -> Mint/Rose Dinamis) -->
+      <section class="pastel-card card-purple state-idle" id="result-box">
+        <div class="card-top">
+          <div>
+            <h2>Hasil Prediksi</h2>
+            <p class="card-sub">Klasifikasi otomatis &amp; probabilitas kecurangan transaksi</p>
+          </div>
+          <span id="status-badge" class="tag-pill tag-purple">Menunggu Input</span>
+        </div>
+
+        <div class="result-body">
+          <div class="result-mascot" id="result-mascot" aria-hidden="true">
+            <!-- Mascot Idle -->
+            <svg viewBox="0 0 88 88" fill="none">
+              <circle cx="44" cy="44" r="40" fill="#EDE9FE" />
+              <path d="M44 16L66 24.5V41.5C66 55 56.8 66.2 44 70.5C31.2 66.2 22 55 22 41.5V24.5L44 16Z" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="3" />
+              <circle cx="36.5" cy="40" r="3.2" fill="#1E293B" />
+              <circle cx="51.5" cy="40" r="3.2" fill="#1E293B" />
+              <path d="M38 49.5C40.5 52.5 47.5 52.5 50 49.5" stroke="#8B5CF6" stroke-width="3" stroke-linecap="round" />
+              <circle cx="67" cy="22" r="5" fill="#FDE047" />
+            </svg>
+          </div>
+
+          <div class="result-info">
+            <div class="score-row">
+              <span class="score-caption">Skor Risiko Fraud</span>
+              <span id="score-value" class="score-big">--%</span>
+            </div>
+            <p id="result" class="result-message">Belum Ada Prediksi.</p>
+
+            <div class="meter-wrap">
+              <div class="meter-labels">
+                <span>Aman (0%)</span>
+                <span>Batas 50%</span>
+                <span>Fraud (100%)</span>
+              </div>
+              <div class="meter-track">
+                <div class="meter-threshold"></div>
+                <div id="meter-fill" class="meter-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kartu Panduan Ringkas (tampil saat klik Panduan) -->
+      <section class="pastel-card card-guide hidden" id="panel-guide">
+        <div class="card-top">
+          <div>
+            <h2>Panduan Format Input</h2>
+            <p class="card-sub">Syarat validasi data sebelum dikirim ke backend FastAPI</p>
+          </div>
+          <span class="tag-pill tag-purple">Panduan</span>
+        </div>
+        <ul class="guide-list">
+          <li>Format wajib berupa <strong>1 objek JSON</strong> (bukan array dan bukan kosong).</li>
+          <li>Harus memuat lengkap <strong>30 fitur numerik</strong>: <code>Time</code>, <code>Amount</code>, dan <code>V1</code> sampai <code>V28</code>.</li>
+          <li>Nilai <code>Time</code> dan <code>Amount</code> tidak boleh bernilai negatif.</li>
+          <li>Klik <strong>Contoh Normal</strong> atau <strong>Contoh Fraud</strong> untuk langsung mencoba tanpa mengetik manual.</li>
+        </ul>
+      </section>
+    </main>
+
+    <!-- SIDEBAR KANAN (Soft Sky Panel ala Studiku) -->
+    <aside class="sidebar-right">
+      <div class="right-title">Ringkasan Sesi</div>
+
+      <div class="summary-card">
+        <div class="summary-hello">Halo, Analis! 👋</div>
+        <p class="summary-sub">Pantau transaksi kartu kredit dengan cepat &amp; akurat.</p>
+        <div class="summary-stat-row">
+          <span>Transaksi Dicek</span>
+          <strong id="session-count">0</strong>
+        </div>
+        <div class="mini-progress">
+          <div id="session-bar" class="mini-progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="summary-meta">
+          <span id="safe-count">Aman: 0</span>
+          <span id="fraud-count">Fraud: 0</span>
+        </div>
+      </div>
+
+      <div class="right-title">Riwayat Cek</div>
+      <div class="filter-pills" role="group" aria-label="Filter riwayat">
+        <button type="button" class="fpill active" data-filter="all">ALL</button>
+        <button type="button" class="fpill" data-filter="safe">AMAN</button>
+        <button type="button" class="fpill" data-filter="fraud">FRAUD</button>
+      </div>
+
+      <div id="history-list" class="history-list">
+        <div class="history-empty">
+          Belum ada riwayat. Coba klik <strong>Contoh Normal</strong> atau <strong>Contoh Fraud</strong> lalu tekan <strong>Prediksi Transaksi</strong>!
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="script.js"></script>
 </body>
-
-
-
 
 </html>
