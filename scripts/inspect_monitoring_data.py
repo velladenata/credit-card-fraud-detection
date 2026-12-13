@@ -2,6 +2,7 @@ from scipy.stats import ks_2samp
 from pathlib import Path
 import pandas as pd
 import joblib
+from app.monitoring import calculate_data_drift
 
 # Inisialisasi variabel root repository
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -151,8 +152,8 @@ print("\n-----------------------------------------------------------\n")
 
 # UJI ATURAN METRIK DENGAN DATA KONTROL
 # Kita mencoba membandingkan dua kelompok yaitu reference dan current, tetapi berasal dari sumber data yang sama
-# control_reference -> sampel acak sebanyak current_data yaitu 56.746
-# control_current -> seluruh baris reference yang tidak terambil sebagai sampel tersebut
+# control_current -> sampel acak sebanyak current_data yaitu 56.746
+# control_reference -> seluruh baris reference yang tidak terambil sebagai sampel tersebut
 # Tidak ada baris yang tumpang tindih antara dua kelompok
 # Harapannya adalah kedua data tidak ada perubahan karena berasal dari sumber kelompok yang sama
 # Jika ada perubahan berarti ada kesalahan dalam penentuan aturan metrik
@@ -222,3 +223,19 @@ print("Besar pergeseran V3: ", V3_shift)
 print("KS V3 setelah pergeseran: ", shifted_v3_ks.statistic)
 print("Drift flag V3 setelah pergeseran: ",
       shifted_v3_ks.statistic >= KS_THRESHOLD)
+
+
+print("\n---------------------------------\n")
+
+module_result = calculate_data_drift(reference_data, current_data)
+
+module_summary = pd.DataFrame(module_result).sort_values(
+    "ks_statistic",
+    ascending=False
+)
+
+print("\n Ringkasan dari modul monitoring:")
+print(module_summary.head(5).to_string(index=False))
+print("Jumlah fitur: ", len(module_summary))
+print("Jumlah fitur yang melewati ambang: ",
+      int(module_summary["drift_flag"].sum()))
