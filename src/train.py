@@ -1,3 +1,4 @@
+import argparse
 import os
 import subprocess
 import tempfile
@@ -41,6 +42,37 @@ EXPERIMENT_NAME = "credit-card-fraud-detection"
 REGISTERED_MODEL_NAME = "fraud-detection-model"
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Train dan log model Fraud Detection ke MLflow DagsHub."
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        required=True,
+        choices=["logreg", "rf", "xgb"],
+        help="Pilihan algoritma: logreg, rf, atau xgb",
+    )
+    parser.add_argument(
+        "--run-name",
+        type=str,
+        default=None,
+        help="Nama run di MLflow (contoh: v5_rf_balanced)",
+    )
+    parser.add_argument("--n-estimators", type=int, default=None)
+    parser.add_argument("--max-depth", type=int, default=None)
+    parser.add_argument("--min-samples-leaf", type=int, default=1)
+    parser.add_argument("--learning-rate", type=float, default=0.05)
+    parser.add_argument("--c-reg", type=float, default=1.0)
+    parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument(
+        "--no-register",
+        action="store_true",
+        help="Catat eksperimen tanpa mendaftarkan versi baru ke Model Registry",
+    )
+    return parser.parse_args()
+
+
 def get_dvc_md5(dvc_path: Path) -> str:
     if not dvc_path.exists():
         return "unknown"
@@ -66,28 +98,111 @@ def get_git_info() -> tuple[str, str]:
 def load_and_split_data():
     if not DATASET_PATH.exists():
         raise FileNotFoundError(
-            f"Dataset tidak ditemukan di {DATASET_PATH}. Jalankan dvc pull terlebih dahulu."
+            f"Dataset tidak ditemukan di {DATASET_PATH}. Jalankan 'python -m dvc pull' terlebih dahulu."
         )
 
     df = pd.read_csv(DATASET_PATH)
-
     missing_cols = [c for c in MODEL_FEATURES + ["Class"] if c not in df.columns]
     if missing_cols:
         raise ValueError(f"Kolom tidak lengkap di dataset: {missing_cols}")
 
-    # Pertahankan chronological split 80/20 agar konsisten dengan baseline tim
     df = df.sort_values("Time").reset_index(drop=True)
     split_index = int(len(df) * 0.8)
 
     X = df[MODEL_FEATURES]
     y = df["Class"]
 
-    X_train = X.iloc[:split_index].copy()
-    X_test = X.iloc[split_index:].copy()
-    y_train = y.iloc[:split_index].copy()
-    y_test = y.iloc[split_index:].copy()
+    return (
+        X.iloc[:split_index].copy(),
+        X.iloc[split_index:].copy(),
+        y.iloc[:split_index].copy(),
+        y.iloc[split_index:].copy(),
+    )
 
-    return X_train, X_test, y_train, y_test
+
+def build_model(args, scale_pos_weight: float) -> dict:
+    if args.model == "logreg":
+        params = {
+            "scaler": "StandardScaler",
+            "C": args.c_reg,
+            "class_weight": "balanced",
+            "max_iter": 1000,
+            "random_state": args.random_state,
+        }
+        model = Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                (
+                    "clf",
+                    LogisticRegression(
+                        C=args.c_reg,
+                        class_weight="balanced",
+                        max_iter=1000,
+                        random_state=args.random_state,
+                    ),
+                ),
+            ]
+        )
+        return {
+            "algorithm": "Logistic Regression",
+            "flavor": "sklearn",
+            "params": params,
+            "model": model,
+            "default_run_name": f"logreg_C{args.c_reg}",
+        }
+
+    if args.model == "rf":
+        n_estimators = args.n_estimators if args.n_estimators is not None else 100
+        max_depth = args.max_depth if args.max_depth is not None else 10
+        params = {
+            "n_estimators": n_estimators,
+            "max_depth": max_depth,
+            "min_samples_leaf": args.min_samples_leaf,
+            "class_weight": "balanced_subsample",
+            "random_state": args.random_state,
+        }
+        model = RandomForestClassifier(
+            n_estimators=n_estimators,
+            max_depth=max_depth,
+            min_samples_leaf=args.min_samples_leaf,
+            class_weight="balanced_subsample",
+            random_state=args.random_state,
+            n_jobs=-1,
+        )
+        return {
+            "algorithm": "Random Forest",
+            "flavor": "sklearn",
+            "params": params,
+            "model": model,
+            "default_run_name": f"rf_n{n_estimators}_d{max_depth}",
+        }
+
+    n_estimators = args.n_estimators if args.n_estimators is not None else 300
+    max_depth = args.max_depth if args.max_depth is not None else 5
+    params = {
+        "n_estimators": n_estimators,
+        "max_depth": max_depth,
+        "learning_rate": args.learning_rate,
+        "scale_pos_weight": round(scale_pos_weight, 4),
+        "eval_metric": "aucpr",
+        "random_state": args.random_state,
+    }
+    model = XGBClassifier(
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        learning_rate=args.learning_rate,
+        scale_pos_weight=scale_pos_weight,
+        eval_metric="aucpr",
+        random_state=args.random_state,
+        n_jobs=-1,
+    )
+    return {
+        "algorithm": "XGBoost",
+        "flavor": "xgboost",
+        "params": params,
+        "model": model,
+        "default_run_name": f"xgb_n{n_estimators}_d{max_depth}_lr{args.learning_rate}",
+    }
 
 
 def evaluate_predictions(y_true, y_pred, y_prob) -> dict:
@@ -147,100 +262,15 @@ def save_plots(y_true, y_pred, y_prob, run_name: str, out_dir: Path) -> list[Pat
     return [cm_path, pr_path]
 
 
-def build_candidates(scale_pos_weight: float) -> list[dict]:
-    return [
-        {
-            "run_name": "v1_logreg_baseline",
-            "algorithm": "Logistic Regression (Scaled Pipeline)",
-            "flavor": "sklearn",
-            "params": {
-                "scaler": "StandardScaler",
-                "class_weight": "balanced",
-                "max_iter": 1000,
-                "random_state": 42,
-            },
-            "model": Pipeline(
-                [
-                    ("scaler", StandardScaler()),
-                    (
-                        "clf",
-                        LogisticRegression(
-                            class_weight="balanced",
-                            max_iter=1000,
-                            random_state=42,
-                        ),
-                    ),
-                ]
-            ),
-        },
-        {
-            "run_name": "v2_rf_baseline",
-            "algorithm": "Random Forest (Baseline)",
-            "flavor": "sklearn",
-            "params": {
-                "n_estimators": 100,
-                "max_depth": 10,
-                "class_weight": "balanced_subsample",
-                "random_state": 42,
-            },
-            "model": RandomForestClassifier(
-                n_estimators=100,
-                max_depth=10,
-                class_weight="balanced_subsample",
-                random_state=42,
-                n_jobs=-1,
-            ),
-        },
-        {
-            "run_name": "v3_rf_tuned",
-            "algorithm": "Random Forest (Tuned)",
-            "flavor": "sklearn",
-            "params": {
-                "n_estimators": 200,
-                "max_depth": 16,
-                "min_samples_leaf": 2,
-                "class_weight": "balanced_subsample",
-                "random_state": 42,
-            },
-            "model": RandomForestClassifier(
-                n_estimators=200,
-                max_depth=16,
-                min_samples_leaf=2,
-                class_weight="balanced_subsample",
-                random_state=42,
-                n_jobs=-1,
-            ),
-        },
-        {
-            "run_name": "v4_xgb_challenger",
-            "algorithm": "XGBoost (Challenger)",
-            "flavor": "xgboost",
-            "params": {
-                "n_estimators": 300,
-                "max_depth": 5,
-                "learning_rate": 0.05,
-                "scale_pos_weight": round(scale_pos_weight, 4),
-                "eval_metric": "aucpr",
-                "random_state": 42,
-            },
-            "model": XGBClassifier(
-                n_estimators=300,
-                max_depth=5,
-                learning_rate=0.05,
-                scale_pos_weight=scale_pos_weight,
-                eval_metric="aucpr",
-                random_state=42,
-                n_jobs=-1,
-            ),
-        },
-    ]
-
-
 def main():
+    args = parse_args()
     load_dotenv()
+
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
     if not tracking_uri:
-        raise RuntimeError("MLFLOW_TRACKING_URI belum diset di file .env")
+        raise RuntimeError(
+            "MLFLOW_TRACKING_URI belum diset. Salin .env.example menjadi .env lalu isi token."
+        )
 
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_registry_uri(tracking_uri)
@@ -250,148 +280,93 @@ def main():
     dataset_md5 = get_dvc_md5(DVC_FILE_PATH)
     git_commit, git_branch = get_git_info()
 
-    print("Memuat dataset dan melakukan chronological split 80/20...")
+    print("Memuat dataset DVC dan melakukan chronological split 80/20...")
     X_train, X_test, y_train, y_test = load_and_split_data()
     scale_pos_weight = float((y_train == 0).sum() / (y_train == 1).sum())
+
+    cfg = build_model(args, scale_pos_weight)
+    model = cfg["model"]
+    run_name = args.run_name or cfg["default_run_name"]
+    reg_name = None if args.no_register else REGISTERED_MODEL_NAME
 
     print(
         f"Train: {X_train.shape} (fraud={int(y_train.sum())}) | "
         f"Test: {X_test.shape} (fraud={int(y_test.sum())})"
     )
+    print(f"[RUN] Melatih {run_name} ({cfg['algorithm']})...")
 
-    candidates = build_candidates(scale_pos_weight)
-    summary = []
     input_example = X_test.head(3)
 
-    for cfg in candidates:
-        run_name = cfg["run_name"]
-        model = cfg["model"]
-        print(f"\n[RUN] Melatih {run_name} ({cfg['algorithm']})...")
+    with mlflow.start_run(run_name=run_name) as run:
+        model.fit(X_train, y_train)
+        y_pred = model.predict(X_test)
+        y_prob = model.predict_proba(X_test)[:, 1]
+        metrics = evaluate_predictions(y_test, y_pred, y_prob)
 
-        with mlflow.start_run(run_name=run_name) as run:
-            model.fit(X_train, y_train)
-            y_pred = model.predict(X_test)
-            y_prob = model.predict_proba(X_test)[:, 1]
-            metrics = evaluate_predictions(y_test, y_pred, y_prob)
+        mlflow.set_tags(
+            {
+                "dataset_name": DATASET_PATH.name,
+                "dataset_version": DATASET_VERSION,
+                "dataset_md5": dataset_md5,
+                "split_strategy": "chronological_80_20",
+                "git_commit": git_commit,
+                "git_branch": git_branch,
+                "algorithm": cfg["algorithm"],
+                "model_flavor": cfg["flavor"],
+                "sklearn_version": sklearn.__version__,
+            }
+        )
 
-            # Data dan code lineage tags
-            mlflow.set_tags(
-                {
-                    "dataset_name": DATASET_PATH.name,
-                    "dataset_version": DATASET_VERSION,
-                    "dataset_md5": dataset_md5,
-                    "split_strategy": "chronological_80_20",
-                    "git_commit": git_commit,
-                    "git_branch": git_branch,
-                    "algorithm": cfg["algorithm"],
-                    "model_flavor": cfg["flavor"],
-                    "sklearn_version": sklearn.__version__,
-                }
+        mlflow.log_params(
+            {
+                **cfg["params"],
+                "n_features": len(MODEL_FEATURES),
+                "train_rows": len(X_train),
+                "test_rows": len(X_test),
+                "train_fraud_count": int(y_train.sum()),
+                "test_fraud_count": int(y_test.sum()),
+            }
+        )
+        mlflow.log_metrics(metrics)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            for plot_path in save_plots(y_test, y_pred, y_prob, run_name, tmp_path):
+                mlflow.log_artifact(str(plot_path), artifact_path="plots")
+
+        signature = infer_signature(input_example, model.predict_proba(input_example))
+        if cfg["flavor"] == "xgboost":
+            model_info = mlflow.xgboost.log_model(
+                xgb_model=model,
+                artifact_path="model",
+                signature=signature,
+                input_example=input_example,
+                registered_model_name=reg_name,
+            )
+        else:
+            model_info = mlflow.sklearn.log_model(
+                sk_model=model,
+                artifact_path="model",
+                signature=signature,
+                input_example=input_example,
+                registered_model_name=reg_name,
+                skops_trusted_types=["sklearn.tree._tree.Tree"],
             )
 
-            mlflow.log_params(
-                {
-                    **cfg["params"],
-                    "n_features": len(MODEL_FEATURES),
-                    "train_rows": len(X_train),
-                    "test_rows": len(X_test),
-                    "train_fraud_count": int(y_train.sum()),
-                    "test_fraud_count": int(y_test.sum()),
-                }
-            )
-            mlflow.log_metrics(metrics)
+        version = getattr(model_info, "registered_model_version", None)
+        if version is None and reg_name is not None:
+            mvs = client.search_model_versions(f"run_id='{run.info.run_id}'")
+            version = mvs[0].version if mvs else "unknown"
 
-            with tempfile.TemporaryDirectory() as tmp_dir:
-                plot_paths = save_plots(
-                    y_test, y_pred, y_prob, run_name, Path(tmp_dir)
-                )
-                for path in plot_paths:
-                    mlflow.log_artifact(str(path), artifact_path="plots")
-
-            signature = infer_signature(input_example, model.predict_proba(input_example))
-            if cfg["flavor"] == "xgboost":
-                model_info = mlflow.xgboost.log_model(
-                    xgb_model=model,
-                    artifact_path="model",
-                    signature=signature,
-                    input_example=input_example,
-                    registered_model_name=REGISTERED_MODEL_NAME,
-                )
-            else:
-                model_info = mlflow.sklearn.log_model(
-                    sk_model=model,
-                    artifact_path="model",
-                    signature=signature,
-                    input_example=input_example,
-                    registered_model_name=REGISTERED_MODEL_NAME,
-                    skops_trusted_types=["sklearn.tree._tree.Tree"],
-                )
-
-            version = getattr(model_info, "registered_model_version", None)
-            if version is None:
-                mvs = client.search_model_versions(f"run_id='{run.info.run_id}'")
-                version = mvs[0].version if mvs else "unknown"
-
-            summary.append(
-                {
-                    "run_name": run_name,
-                    "algorithm": cfg["algorithm"],
-                    "flavor": cfg["flavor"],
-                    "version": str(version),
-                    "run_id": run.info.run_id,
-                    **metrics,
-                }
-            )
-
-            print(
-                f"Selesai {run_name} | Registry v{version} | "
-                f"PR-AUC: {metrics['pr_auc']:.4f} | "
-                f"F1: {metrics['f1_score']:.4f} | "
-                f"Recall: {metrics['recall']:.4f} | "
-                f"Precision: {metrics['precision']:.4f}"
-            )
-
-    summary_df = pd.DataFrame(summary).sort_values("pr_auc", ascending=False)
-    print("\n=== RINGKASAN EKSPERIMEN (DIURUTKAN BERDASARKAN PR-AUC) ===")
-    print(
-        summary_df[
-            [
-                "version",
-                "run_name",
-                "pr_auc",
-                "roc_auc",
-                "f1_score",
-                "precision",
-                "recall",
-                "best_f1_threshold",
-            ]
-        ].to_string(index=False)
-    )
-
-    champion = summary_df.iloc[0]
-    champ_version = str(champion["version"])
-    if champ_version != "unknown":
-        try:
-            client.set_registered_model_alias(
-                name=REGISTERED_MODEL_NAME,
-                alias="champion",
-                version=champ_version,
-            )
-            print(
-                f"\nAlias '@champion' berhasil dipasang ke {REGISTERED_MODEL_NAME} versi {champ_version} "
-                f"({champion['run_name']}, PR-AUC={champion['pr_auc']:.4f})."
-            )
-        except Exception as exc:
-            client.set_model_version_tag(
-                name=REGISTERED_MODEL_NAME,
-                version=champ_version,
-                key="deployment_status",
-                value="champion",
-            )
-            print(
-                f"\nServer tidak mendukung alias ({exc}). "
-                f"Tag deployment_status='champion' dipasang ke versi {champ_version}."
-            )
+        print(
+            f"\nSelesai: {run_name} | Registry Version: {version or 'not-registered'}\n"
+            f"PR-AUC   : {metrics['pr_auc']:.4f}\n"
+            f"ROC-AUC  : {metrics['roc_auc']:.4f}\n"
+            f"F1-Score : {metrics['f1_score']:.4f} (best threshold ~ {metrics['best_f1_threshold']:.4f})\n"
+            f"Precision: {metrics['precision']:.4f}\n"
+            f"Recall   : {metrics['recall']:.4f}\n"
+            f"Run ID   : {run.info.run_id}"
+        )
 
 
 if __name__ == "__main__":
