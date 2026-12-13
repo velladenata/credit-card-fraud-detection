@@ -26,3 +26,6 @@ mlruns/
 # OS
 .DS_Store
 Thumbs.db
+
+# Runtime monitoring data
+/data/monitoring/
