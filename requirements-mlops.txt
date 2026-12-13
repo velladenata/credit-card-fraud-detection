@@ -1,0 +1,8 @@
+-r requirements.txt
+mlflow
+dagshub
+xgboost
+dvc
+python-dotenv
+matplotlib
+seaborn
