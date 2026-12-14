@@ -26,3 +26,12 @@ mlruns/
 # OS
 .DS_Store
 Thumbs.db
+# Evidently monitoring generated files
+monitoring/evidently_workspace/
+monitoring/reports/
+monitoring/incoming/
+monitoring/evidently_project_id.txt
+
+# Simplified Evidently monitoring
+monitoring/evidently_workspace_simple/
+monitoring/evidently_project_id_simple.txt
