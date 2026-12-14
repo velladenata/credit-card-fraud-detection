@@ -3,6 +3,7 @@ from contextlib import closing
 
 from app.monitoring_store import (
     initialize_database,
+    load_recent_prediction_events,
     save_prediction_events,
 )
 import json
@@ -200,3 +201,75 @@ def test_save_prediction_events_rolls_back_failed_batch(tmp_path, monkeypatch):
         ).fetchone()[0]
 
     assert event_count == 0
+
+
+def test_load_recent_events_returns_empty_when_database_missing(
+    isolated_monitoring_db,
+):
+    assert not isolated_monitoring_db.exists()
+
+    events = load_recent_prediction_events(
+        model_version="test-model",
+        limit=10,
+    )
+
+    assert events == []
+    assert not isolated_monitoring_db.exists()
+
+
+@pytest.mark.parametrize(
+    "target_version, limit, expected_amounts",
+    [
+        ("model-a", 1, [30.0]),
+        ("model-a", 2, [20.0, 30.0]),
+        ("model-a", 10, [10.0, 20.0, 30.0]),
+        ("model-b", 10, [999.0]),
+        ("model-c", 10, []),
+    ],
+)
+def test_load_recent_events_filters_and_limits(
+    target_version,
+    limit,
+    expected_amounts,
+    isolated_monitoring_db,
+):
+    template = {"Time": 0.0, "Amount": 0.0}
+    template.update({f"V{i}": 0.0 for i in range(1, 29)})
+
+    for amount, version in [
+        (10.0, "model-a"),
+        (20.0, "model-a"),
+        (999.0, "model-b"),
+        (30.0, "model-a"),
+    ]:
+        features = template.copy()
+        features["Amount"] = amount
+
+        save_prediction_events(
+            transactions=[features],
+            prediction_results=[
+                {"prediction": 0, "fraud_probability": 0.02}
+            ],
+            source="realtime",
+            model_version=version,
+        )
+
+    assert isolated_monitoring_db.is_file()
+
+    events = load_recent_prediction_events(
+        model_version=target_version,
+        limit=limit,
+    )
+
+    assert len(events) == len(expected_amounts)
+
+    for event, amount in zip(events, expected_amounts):
+        expected_features = template.copy()
+        expected_features["Amount"] = amount
+
+        assert event["features"] == expected_features
+        assert event["model_version"] == target_version
+        assert event["source"] == "realtime"
+        assert event["prediction"] == 0
+        assert event["fraud_probability"] == 0.02
+        assert "features_json" not in event

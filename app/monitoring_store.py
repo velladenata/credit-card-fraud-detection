@@ -100,3 +100,45 @@ def save_prediction_events(
             )
 
     return len(rows)
+
+
+def load_recent_prediction_events(
+    model_version: str,
+    limit: int,
+) -> list[dict]:
+    if not isinstance(model_version, str) or not model_version.strip():
+        raise ValueError("Model version tidak boleh kosong.")
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError("Limit harus berupa bilangan bulat positif.")
+
+    db_path = get_database_path()
+
+    if not db_path.exists():
+        return []
+
+    db_uri = db_path.as_uri() + "?mode=ro"
+
+    with closing(sqlite3.connect(db_uri, uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+
+        rows = connection.execute(
+            """
+            SELECT id, received_at, source, features_json,
+                   prediction, fraud_probability, model_version
+            FROM prediction_events
+            WHERE model_version = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (model_version, limit),
+        ).fetchall()
+
+    events = []
+
+    for row in reversed(rows):
+        event = dict(row)
+        event["features"] = json.loads(event.pop("features_json"))
+        events.append(event)
+
+    return events
