@@ -1,0 +1,20 @@
+{
+  "registered_model_name": "fraud-detection-model",
+  "model_version": "2",
+  "run_id": "639c94fe26ce4cd2bed8195bb7834e35",
+  "run_name": "v2_rf_baseline",
+  "algorithm": "Random Forest (Baseline)",
+  "model_flavor": "sklearn",
+  "dataset_version": "v3.1-featured",
+  "dataset_md5": "7a0332c639cd5b54bc1a0598828e1410",
+  "metrics": {
+    "pr_auc": 0.816262,
+    "roc_auc": 0.985043,
+    "f1_score": 0.821705,
+    "precision": 0.963636,
+    "recall": 0.716216,
+    "best_f1_threshold": 0.369005
+  },
+  "promoted_at_utc": "2026-12-13T11:57:19.719623+00:00",
+  "reason": "Sinkronisasi awal model produksi dengan MLflow Registry v2_rf_baseline"
+}
