@@ -4,12 +4,20 @@ import joblib
 import pandas as pd
 from fastapi.middleware.cors import CORSMiddleware
 
+import hashlib
+from pathlib import Path
+
+import logging
+from threading import Event
+
+from .monitoring_store import save_prediction_events
 
 from .preprocessing import (
     RAW_FEATURES,
     MODEL_FEATURES,
     preprocess_transaction
 )
+
 
 app = FastAPI()
 app.add_middleware(
@@ -19,9 +27,21 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
+# Lokasi artefak model
+MODEL_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "models"
+    / "fraud_detection_model.joblib"
+)
 
-# Load model
-model = joblib.load("./models/fraud_detection_model.joblib")
+# Fingerprint artefak untuk pencatatan monitoring
+MODEL_VERSION = hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()
+
+# Muat model untuk prediksi
+model = joblib.load(MODEL_PATH)
+
+logger = logging.getLogger(__name__)
+MONITORING_LOGGING_FAILED = Event()
 
 CLASSES = ["Not Fraud", "Fraud"]
 THRESHOLD = 0.5
@@ -63,9 +83,30 @@ class Transaction(BaseModel):
     Amount: float
 
 
+def record_prediction_events_safely(
+    transactions: list[dict],
+    prediction_results: list[dict],
+    source: str,
+) -> None:
+    try:
+        save_prediction_events(
+            transactions=transactions,
+            prediction_results=prediction_results,
+            source=source,
+            model_version=MODEL_VERSION,
+        )
+
+    except Exception:
+        MONITORING_LOGGING_FAILED.set()
+        logger.exception(
+            "Pencatatan monitoring gagal; "
+            "hasil prediksi tetap dikembalikan."
+        )
+
 # SHARED PREDICTION FUNCTION
 
-def predict_transactions(transactions):
+
+def predict_transactions(transactions, source):
 
     # Convert input into DataFrame
     data = pd.DataFrame(transactions)
@@ -103,6 +144,12 @@ def predict_transactions(transactions):
             "fraud_probability": fraud_probability
         })
 
+    record_prediction_events_safely(
+        transactions=transactions,
+        prediction_results=results,
+        source=source,
+    )
+
     return results
 
 
@@ -129,7 +176,7 @@ def realtime_inference(transaction: Transaction):
         data = [transaction.model_dump()]
 
         # Prediction
-        results = predict_transactions(data)
+        results = predict_transactions(data, source="realtime")
 
         return results[0]
 
@@ -166,7 +213,7 @@ def batch_inference(transactions: list[Transaction]):
         ]
 
         # Batch prediction
-        results = predict_transactions(data)
+        results = predict_transactions(data, source="batch")
 
         return {
             "total_transactions": len(results),
