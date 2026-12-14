@@ -396,3 +396,52 @@ The integration was manually verified with a sample transaction:
 - The frontend displayed `Not Fraud` with a model fraud score of `1.87%`.
 
 This result describes the tested sample transaction.
+
+### 13. Access Jenkins Dashboard
+
+After starting the Jenkins container, open the Jenkins dashboard through your web browser.
+
+- Dashboard URL:
+
+http://localhost:8080
+
+- To check whether Jenkins is running:
+
+docker ps --filter "name=jenkins"
+
+- If the Jenkins container is stopped, start it using:
+
+docker start jenkins
+
+- To open the dashboard directly from PowerShell:
+
+Start-Process "http://localhost:8080"
+
+- First-time setup:
+
+If this is the first time accessing Jenkins, retrieve the initial administrator password using:
+
+docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+
+Copy the password into the Jenkins setup page and complete the initial configuration.
+
+Access the Deployed FastAPI Application
+
+Once the Jenkins CD pipeline completes successfully, verify that the FastAPI application is running.
+
+1. Check the Docker container:
+
+docker ps --filter "name=fraud-detection-api"
+
+2. Check the API health:
+
+Invoke-RestMethod http://localhost:8000/health
+
+Expected response:
+
+{
+  "status": "ok",
+  "model": "Random Forest"
+}
+
+3. Open the FastAPI Swagger UI:
