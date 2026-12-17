@@ -37,3 +37,6 @@ monitoring/evidently_project_id.txt
 # Simplified Evidently monitoring
 monitoring/evidently_workspace_simple/
 monitoring/evidently_project_id_simple.txt
+
+# Replay simulation runtime
+runtime/
