@@ -1,0 +1,7 @@
+FROM jenkins/jenkins:2.594-jdk21-python
+
+USER root
+
+RUN mkdir -p /mnt/fraud-data
+
+USER jenkins

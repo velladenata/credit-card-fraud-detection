@@ -1,0 +1,107 @@
+
+pipeline {
+    agent any
+
+    triggers {
+        cron('''TZ=Asia/Jakarta
+    H/15 * * * *''')
+    }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        PYTHONDONTWRITEBYTECODE = '1'
+        PIP_DISABLE_PIP_VERSION_CHECK = '1'
+    }
+
+    stages {
+        stage('Checkout Repository') {
+            steps {
+                git branch: 'feat/monitoring-simple',
+                    url: 'https://github.com/velladenata/credit-card-fraud-detection.git'
+            }
+        }
+
+        stage('Prepare Monitoring Data') {
+            steps {
+                sh '''
+                    set -eu
+
+                    mkdir -p data/processed monitoring
+
+                    # Connect historical dataset
+                    rm -f data/processed/creditcard_processed.csv
+                    ln -s /mnt/fraud-data/processed/creditcard_processed.csv \
+                        data/processed/creditcard_processed.csv
+
+                    # Connect incoming batches
+                    rm -rf monitoring/incoming
+                    ln -s /mnt/fraud-data/incoming monitoring/incoming
+
+                    # Connect persistent Evidently workspace
+                    rm -rf monitoring/evidently_workspace_simple
+                    ln -s /mnt/fraud-data/evidently_workspace_simple \
+                        monitoring/evidently_workspace_simple
+
+                    # Connect existing Evidently project ID
+                    rm -f monitoring/evidently_project_id_simple.txt
+                    ln -s /mnt/fraud-data/evidently_project_id_simple.txt \
+                        monitoring/evidently_project_id_simple.txt
+
+                    # Verify mounted files
+                    test -s data/processed/creditcard_processed.csv
+                    test -d monitoring/incoming
+                    test -d monitoring/evidently_workspace_simple
+                    test -s monitoring/evidently_project_id_simple.txt
+
+                    echo "Monitoring data successfully connected."
+                    echo "Incoming files:"
+                    ls -lh monitoring/incoming/
+                '''
+            }
+        }
+
+        stage('Setup Python Environment') {
+            steps {
+                sh '''
+                    set -eu
+
+                    python3 --version
+
+                    if [ ! -x .venv-monitoring/bin/python ]; then
+                        python3 -m venv .venv-monitoring
+                    fi
+
+                    .venv-monitoring/bin/python -m pip install --upgrade pip
+
+                    .venv-monitoring/bin/python -m pip install \
+                        -r monitoring/requirements.txt
+                '''
+            }
+        }
+
+        stage('Run Incoming Data Drift Monitoring') {
+            steps {
+                sh '''
+                    set -eu
+
+                    .venv-monitoring/bin/python -m monitoring.run_incoming_monitoring
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Incoming data drift monitoring completed successfully.'
+        }
+
+        failure {
+            echo 'Incoming data drift monitoring failed. Check the console output.'
+        }
+    }
+}
