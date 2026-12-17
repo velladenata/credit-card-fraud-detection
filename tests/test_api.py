@@ -25,7 +25,9 @@ def test_health_endpoint():
     }
 
 
-def test_predict_endpoint(valid_transaction):
+def test_predict_endpoint(valid_transaction, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRAUD_DATA_DIR", str(tmp_path))
+
     response = client.post(
         "/predict",
         json=valid_transaction

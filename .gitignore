@@ -16,6 +16,8 @@ __pycache__/
 # Data
 *.zip
 *.csv
+/data/monitoring/last_processed_rows.txt
+/data/monitoring/.rescore-*.tmp
 
 # MLflow
 mlruns/
