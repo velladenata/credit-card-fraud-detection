@@ -1,4 +1,7 @@
-from fastapi import FastAPI, HTTPException
+import hashlib
+from io import BytesIO
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 import joblib
 import pandas as pd
@@ -21,7 +24,32 @@ app.add_middleware(
 
 
 # Load model
-model = joblib.load("./models/fraud_detection_model.joblib")
+MODEL_PATH = (
+    # Menentukan lokasi model
+    Path(__file__).resolve().parents[1]
+    / "models"
+    / "fraud_detection_model.joblib"
+)
+
+
+def load_model_with_version(path: Path):
+    # Membaca seluruh isi file model dalam bentuk byte ke memori satu kali
+    model_bytes = path.read_bytes()
+
+    # Menghitung identitas model berdasarkan isi file nya
+    version = "sha256:" + hashlib.sha256(
+        model_bytes
+    ).hexdigest()
+
+    # Return modelnya
+    return joblib.load(BytesIO(model_bytes)), version
+
+
+# Simpan hasil nya
+# model: algoritma model
+# MODEL_VERSION: identitas artefak model
+model, MODEL_VERSION = load_model_with_version(MODEL_PATH)
+
 
 CLASSES = ["Not Fraud", "Fraud"]
 THRESHOLD = 0.5
@@ -143,7 +171,7 @@ def realtime_inference(transaction: Transaction):
 # BATCH INFERENCE
 
 @app.post("/predict/batch")
-def batch_inference(transactions: list[Transaction]):
+def batch_inference(transactions: list[Transaction], response: Response):
 
     try:
 
@@ -167,6 +195,8 @@ def batch_inference(transactions: list[Transaction]):
 
         # Batch prediction
         results = predict_transactions(data)
+        # Attach model version to response header
+        response.headers["X-Model-Version"] = MODEL_VERSION
 
         return {
             "total_transactions": len(results),
