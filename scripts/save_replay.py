@@ -21,6 +21,9 @@ from scripts.simulate_transactions import (
     BATCH_SIZE, DATASET, LABELS, load_pool, predict_batch, prepare_batch,
 )
 
+# Konversi angka yang sama di kedua CSV, termasuk saat memulihkan file.
+FEATURE_PARSERS = {name: float for name in MODEL_FEATURES}
+
 LOG_COLUMNS = MODEL_FEATURES + [
     "source_id", "pool_offset", "transaction_id", "batch_id",
     "model_version", "predicted_at_utc", "prediction", "label", "fraud_probability",
@@ -119,12 +122,14 @@ def save_batch(session, source, pool, number, client):
     batch = prepare_batch(pool, source, number)
     if log_path.exists():
         log = pd.read_csv(log_path, dtype={"source_id": str, "model_version": str},
-                          float_precision="round_trip")
+                          converters=FEATURE_PARSERS)
         validate_log(log, batch)
         print(f"Batch {number:03d} sudah tersimpan. Request API: 0")
     else:
         if features_path.exists() or number <= last:
             raise ValueError("Log hilang. Periksa sesi sebelum memproses ulang.")
+        if client is None:
+            raise ValueError("Mode monitoring hanya membaca log yang sudah disimpan.")
         # Tahap 5 memvalidasi setiap respons, termasuk X-Model-Version.
         log = predict_batch(batch, client)
         validate_log(log, batch)
@@ -133,7 +138,7 @@ def save_batch(session, source, pool, number, client):
     # Jika proses terhenti setelah log disimpan, lanjutkan dari sini tanpa inferensi.
     features = log[MODEL_FEATURES]
     if features_path.exists():
-        saved = pd.read_csv(features_path, float_precision="round_trip")
+        saved = pd.read_csv(features_path, converters=FEATURE_PARSERS)
         if (list(saved.columns) != MODEL_FEATURES or len(saved) != len(features)
                 or not np.array_equal(saved.to_numpy(), features.to_numpy())):
             raise ValueError("CSV monitoring tidak konsisten dengan log.")
