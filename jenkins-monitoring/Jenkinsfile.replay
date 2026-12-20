@@ -38,7 +38,7 @@ pipeline {
         stage('Replay and monitoring') {
             steps {
                 script {
-                    def timer = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTrigger')
+                    def timer = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
                     env.REPLAY_ACTION = timer.size() > 0 ? 'NEXT' : (params.MODE ?: 'PREVIEW')
                 }
                 sh '''
