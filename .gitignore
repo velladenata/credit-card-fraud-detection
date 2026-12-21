@@ -35,3 +35,20 @@ monitoring/evidently_project_id.txt
 # Simplified Evidently monitoring
 monitoring/evidently_workspace_simple/
 monitoring/evidently_project_id_simple.txt
+
+# Generated evaluation and retraining artifacts
+evaluation/results/
+retraining/artifacts/
+retraining/results/
+
+# Jenkins runtime data
+jenkins-retraining/.venv/
+
+# Replay session runtime data
+replays/
+
+# Python generated and backup files
+*.py[cod]
+*.bak
+.pytest_cache/
+*.tmp
