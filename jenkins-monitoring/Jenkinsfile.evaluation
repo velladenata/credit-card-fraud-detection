@@ -1,0 +1,68 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+    parameters {
+        choice(name: 'MODE', choices: ['PREVIEW', 'RUN'],
+               description: 'PREVIEW memeriksa log. RUN mengevaluasi dan melatih kandidat jika perlu.')
+    }
+    environment {
+        OMP_NUM_THREADS = '1'
+        OPENBLAS_NUM_THREADS = '1'
+        MKL_NUM_THREADS = '1'
+        NUMEXPR_NUM_THREADS = '1'
+        PYTHONDONTWRITEBYTECODE = '1'
+        PYTHONUNBUFFERED = '1'
+    }
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+        stage('Check session and Python') {
+            steps {
+                sh '''
+                    set -eu
+                    test "$REPLAY_ID" = demo_001
+                    test "$RUNTIME_ROOT" = /mnt/runtime
+                    test -s "$REPLAY_CSV"
+                    test -d "$RUNTIME_ROOT/$REPLAY_ID"
+                    test -s models/fraud_detection_model.joblib
+                    test -f scripts/evaluate_replay.py
+                    py=/opt/replay/bin/python
+                    if ! "$py" -c 'import sklearn, joblib, pandas, httpx, numpy, sys; sys.exit(sklearn.__version__ != "1.9.0")'; then
+                        echo 'Menyiapkan venv khusus job evaluasi.'
+                        if [ ! -x .venv-evaluation/bin/python ]; then
+                            uv venv --python /opt/replay/bin/python .venv-evaluation
+                        fi
+                        py=.venv-evaluation/bin/python
+                        uv pip install --python "$py" 'scikit-learn==1.9.0' 'pandas==2.3.3' 'httpx>=0.27,<1' numpy joblib
+                    fi
+                    "$py" -c 'import sklearn, pandas; print("sklearn", sklearn.__version__, "pandas", pandas.__version__)'
+                    printf '%s' "$py" > .evaluation-python
+                '''
+            }
+        }
+        stage('Evaluation and candidate training') {
+            steps {
+                script {
+                    def timed = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
+                    env.ACTION = timed.size() > 0 ? 'RUN' : (params.MODE ?: 'PREVIEW')
+                }
+                sh '''
+                    set -eu
+                    echo "Mode: $ACTION"
+                    case "$ACTION" in
+                        PREVIEW) set -- ;;
+                        RUN) set -- --run ;;
+                        *) exit 2 ;;
+                    esac
+                    "$(cat .evaluation-python)" -m scripts.evaluate_replay "$@"
+                '''
+            }
+        }
+    }
+}
