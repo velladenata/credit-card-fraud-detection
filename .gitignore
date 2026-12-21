@@ -40,3 +40,20 @@ monitoring/evidently_project_id_simple.txt
 
 # Replay simulation runtime
 runtime/
+
+# Generated evaluation and retraining artifacts
+evaluation/results/
+retraining/artifacts/
+retraining/results/
+
+# Jenkins runtime data
+jenkins-retraining/.venv/
+
+# Replay session runtime data
+replays/
+
+# Python generated and backup files
+*.py[cod]
+*.bak
+.pytest_cache/
+*.tmp
