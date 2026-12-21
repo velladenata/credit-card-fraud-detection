@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,10 @@ from evaluation.load_labels import (
     load_actual_labels,
 )
 from retraining.data_pipeline import prepare_retraining_data
-from retraining.train_candidate import train_candidate
+from retraining.train_candidate import RANDOM_FOREST_PARAMS, _fit_prepared_candidate
 from retraining.compare_models import compare_model_group
 from retraining.decision_policy import (
+    DEFAULT_POLICY,
     decide_retraining,
     save_decision_result,
 )
@@ -259,7 +261,7 @@ def run_retraining(
     candidate_output_path: str | Path | None = None,
     replay_training_fraction: float = 0.5,
     replay_id: str | None = None,
-    session_base_dir: str | Path = "replays",
+    session_base_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """
     Orchestrate:
@@ -281,6 +283,8 @@ def run_retraining(
 
     if replay_id is not None:
         # Every input/output for this execution must belong to one REPLAY_ID.
+        if session_base_dir is None:
+            session_base_dir = os.getenv("RUNTIME_ROOT") or Path(__file__).resolve().parents[1] / "runtime"
         workspace = create_replay_workspace(session_base_dir, replay_id)
 
         if inference_log_paths:
@@ -347,6 +351,8 @@ def run_retraining(
 
     active_path = Path(active_path)
     candidate_path = Path(candidate_path)
+    if candidate_path.resolve() == active_path.resolve():
+        raise ValueError("Lokasi kandidat harus berbeda dari model aktif.")
     results_dir = Path(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
 
@@ -354,24 +360,17 @@ def run_retraining(
     # 1. Load and validate input files
     # --------------------------------------------------------
 
-    logs = [
-        load_inference_log(path)
-        for path in inference_log_paths
-    ]
-
-    combined_logs = pd.concat(
-        logs,
-        ignore_index=True,
-    )
-
-    source_ids = combined_logs["source_id"].unique()
+    # Do not retain every log plus a concatenated copy during training.
+    source_ids = set()
+    for path in inference_log_paths:
+        source_ids.update(load_inference_log(path)["source_id"].unique())
 
     if len(source_ids) != 1:
         raise ValueError(
             "Satu execution hanya boleh menggunakan satu source_id."
         )
 
-    source_id = str(source_ids[0])
+    source_id = str(next(iter(source_ids)))
 
     if workspace is not None:
         summary_path = results_dir / "retraining_summary.json"
@@ -410,7 +409,22 @@ def run_retraining(
             == label_fingerprint
         )
 
-        cache_ready = summary_path.is_file()
+        # A new model, split or policy invalidates an earlier comparison.
+        run_config = {
+            "active_model_version": (
+                f"sha256:{_file_sha256(active_path)}" if active_path.is_file() else None
+            ),
+            "replay_training_fraction": replay_training_fraction,
+            "training": RANDOM_FOREST_PARAMS,
+            "policy": DEFAULT_POLICY,
+            "candidate": candidate_path.relative_to(workspace.root).as_posix(),
+            "summary": summary_path.relative_to(workspace.root).as_posix(),
+        }
+        cache_ready = (
+            previous_manifest.get("run_config") == run_config
+            and summary_path.is_file()
+            and previous_manifest.get("summary_sha256") == _file_sha256(summary_path)
+        )
         if cache_ready and previous_manifest.get("status") == "completed":
             saved_candidate = previous_manifest.get("candidate_path")
             candidate_file = (
@@ -428,6 +442,9 @@ def run_retraining(
                 and candidate_file.is_file()
                 and metadata_file is not None
                 and metadata_file.is_file()
+                and candidate_file.resolve() == candidate_path.resolve()
+                and previous_manifest.get("candidate_sha256") == _file_sha256(candidate_path)
+                and previous_manifest.get("metadata_sha256") == _file_sha256(metadata_file)
             )
 
         if same_inputs and same_labels and cache_ready:
@@ -478,13 +495,7 @@ def run_retraining(
     # 3. Train candidate model
     # --------------------------------------------------------
 
-    candidate_metadata = train_candidate(
-        dataset_path=dataset_path,
-        output_path=candidate_path,
-        inference_log_paths=inference_log_paths,
-        actual_labels_path=labels_path or actual_labels_path,
-        replay_training_fraction=replay_training_fraction,
-    )
+    candidate_metadata = _fit_prepared_candidate(dataset_path, candidate_path, prepared)
 
     # --------------------------------------------------------
     # 4. Determine currently loaded active model identity
@@ -653,6 +664,10 @@ def run_retraining(
                 "manifest_schema_version": 1,
                 "replay_id": workspace.replay_id,
                 "status": "completed",
+                "run_config": run_config,
+                "summary_sha256": _file_sha256(summary_path),
+                "candidate_sha256": _file_sha256(candidate_path),
+                "metadata_sha256": _file_sha256(candidate_path.with_name("candidate_metadata.json")),
                 "dataset_sha256": fingerprint["dataset_sha256"],
                 "inference_log_sha256": fingerprint["inference_log_sha256"],
                 "session_fingerprint": fingerprint["fingerprint"],
@@ -757,8 +772,8 @@ def main() -> None:
     parser.add_argument(
         "--session-base-dir",
         type=Path,
-        default=Path("replays"),
-        help="Folder induk untuk workspace setiap REPLAY_ID.",
+        default=None,
+        help="Folder induk sesi. Default mengikuti RUNTIME_ROOT atau runtime/.",
     )
 
     args = parser.parse_args()

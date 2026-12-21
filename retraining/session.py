@@ -49,10 +49,17 @@ def create_replay_workspace(
 
     root = Path(base_dir).resolve() / replay_id
 
+    # Use Role A's layout. Keep old, explicitly selected sessions readable.
+    current_logs = root / "incoming" / "logs"
+    legacy_logs = root / "logs"
+    legacy = legacy_logs.is_dir() and any(legacy_logs.glob("inference_*.csv"))
+    if legacy and any(current_logs.glob("inference_*.csv")):
+        raise ValueError("Dua folder log aktif dalam satu sesi. Periksa sumber log.")
+
     directories = {
         "incoming": root / "incoming",
-        "logs": root / "logs",
-        "checkpoint": root / "checkpoint",
+        "logs": legacy_logs if legacy else current_logs,
+        "checkpoint": root / ("checkpoint" if legacy else "checkpoints"),
         "labels": root / "labels",
         "evaluation": root / "evaluation",
         "evaluation_results": root / "evaluation" / "results",

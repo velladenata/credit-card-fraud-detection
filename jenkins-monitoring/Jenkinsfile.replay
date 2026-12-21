@@ -1,0 +1,58 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+    parameters {
+        choice(name: 'MODE', choices: ['PREVIEW', 'BATCH_003', 'NEXT'],
+               description: 'PREVIEW untuk pengecekan. BATCH_003 dapat diulang. NEXT menjalankan satu batch berikutnya.')
+    }
+    // Jadwal awal nonaktif. Aktifkan Build periodically di UI setelah uji manual.
+    stages {
+        stage('Checkout replay') {
+            steps {
+                checkout scm
+            }
+        }
+        stage('Validate replay session') {
+            steps {
+                sh '''
+                    set -eu
+                    test -f scripts/run_replay.py
+                    test -s "$REPLAY_CSV"
+                    test "$REPLAY_ID" = demo_001
+                    session="$RUNTIME_ROOT/$REPLAY_ID"
+                    test -s "$session/checkpoints/state.json"
+                    test -s "$session/evidently_project_id.txt"
+                    test -d "$session/evidently_workspace"
+                    for folder in incoming incoming/logs checkpoints evidently_workspace; do
+                        test -w "$session/$folder"
+                    done
+                    /opt/replay/bin/python -c 'import evidently, httpx, pandas; print("Evidently", evidently.__version__, "pandas", pandas.__version__, "httpx", httpx.__version__)'
+                '''
+            }
+        }
+        stage('Replay and monitoring') {
+            steps {
+                script {
+                    def timer = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
+                    env.REPLAY_ACTION = timer.size() > 0 ? 'NEXT' : (params.MODE ?: 'PREVIEW')
+                }
+                sh '''
+                    set -eu
+                    echo "Mode: $REPLAY_ACTION"
+                    case "$REPLAY_ACTION" in
+                        PREVIEW) set -- ;;
+                        BATCH_003) set -- --run --batch-id 3 ;;
+                        NEXT) set -- --run ;;
+                        *) echo "Mode tidak dikenal"; exit 2 ;;
+                    esac
+                    /opt/replay/bin/python -m scripts.run_replay --csv "$REPLAY_CSV" "$@"
+                '''
+            }
+        }
+    }
+}

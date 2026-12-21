@@ -48,9 +48,8 @@ def prepare_retraining_data(
     # 1. Verify exact source dataset identity
     # --------------------------------------------------------
 
-    source_id = hashlib.sha256(
-        dataset_path.read_bytes()
-    ).hexdigest()
+    with dataset_path.open("rb") as stream:
+        source_id = hashlib.file_digest(stream, "sha256").hexdigest()
 
     dataset = pd.read_csv(
         dataset_path,
@@ -95,10 +94,8 @@ def prepare_retraining_data(
     dataset["Class"] = class_values.astype(int)
 
     # Stable sorting preserves original order for tied Time values.
-    dataset = dataset.sort_values(
-        "Time",
-        kind="stable",
-    ).reset_index(drop=True)
+    if not dataset["Time"].is_monotonic_increasing:
+        dataset = dataset.sort_values("Time", kind="stable")
 
     # --------------------------------------------------------
     # 2. Reconstruct historical and replay areas
@@ -106,8 +103,9 @@ def prepare_retraining_data(
 
     historical_end = int(len(dataset) * 0.8)
 
-    historical = dataset.iloc[:historical_end].copy()
-    replay_pool = dataset.iloc[historical_end:].reset_index(drop=True)
+    dataset_rows = len(dataset)
+    replay_pool = dataset.iloc[historical_end:].copy()
+    del dataset, class_values
 
     if replay_pool.empty:
         raise ValueError("Replay pool kosong.")
@@ -137,6 +135,7 @@ def prepare_retraining_data(
         ignore_index=True,
     )
 
+    del inference_logs
     if logs.empty:
         raise ValueError("Gabungan inference log kosong.")
 
@@ -213,39 +212,19 @@ def prepare_retraining_data(
     # 5. Verify logged features against source transactions
     # --------------------------------------------------------
 
-    logged_features = logs.loc[:, MODEL_FEATURES].copy()
-
+    # Check each feature in the same order without building two full matrices.
+    pool_rows = logs["pool_offset"].to_numpy()
     for column in MODEL_FEATURES:
-        logged_features[column] = pd.to_numeric(
-            logged_features[column],
-            errors="coerce",
-        )
-
-    logged_values = logged_features.to_numpy(dtype=float)
-
-    if (
-        not np.isfinite(logged_values).all()
-        or np.isnan(logged_values).any()
-    ):
-        raise ValueError(
-            "Inference log memiliki fitur non-numeric atau non-finite."
-        )
-
-    expected_features = (
-        replay_pool
-        .iloc[logs["pool_offset"].to_numpy()][MODEL_FEATURES]
-        .to_numpy(dtype=float)
-    )
-
-    if not np.allclose(
-        logged_values,
-        expected_features,
-        rtol=1e-9,
-        atol=1e-12,
-    ):
-        raise ValueError(
-            "Fitur inference log tidak cocok dengan transaksi sumber."
-        )
+        values = pd.to_numeric(logs[column], errors="coerce").to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError(
+                "Inference log memiliki fitur non-numeric atau non-finite."
+            )
+        expected = replay_pool[column].to_numpy(dtype=float)[pool_rows]
+        if not np.allclose(values, expected, rtol=1e-9, atol=1e-12):
+            raise ValueError(
+                "Fitur inference log tidak cocok dengan transaksi sumber."
+            )
 
     # --------------------------------------------------------
     # 6. Load labels and match using transaction_id
@@ -338,8 +317,8 @@ def prepare_retraining_data(
         "holdout_actual_labels": holdout_labels.reset_index(drop=True),
         "metadata": {
             "source_id": source_id,
-            "dataset_rows": len(dataset),
-            "historical_training_rows": len(historical),
+            "dataset_rows": dataset_rows,
+            "historical_training_rows": historical_end,
             "replay_pool_rows": len(replay_pool),
             "replay_training_boundary": replay_split,
             "replay_training_fraction": replay_training_fraction,

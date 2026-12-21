@@ -7,3 +7,19 @@ __pycache__/
 .ipynb_checkpoints/
 .pytest_cache/
 .env
+
+# Local data and DVC cache
+data/
+.dvc/
+
+# Replay runtime
+runtime/
+
+# Monitoring generated files
+monitoring/incoming/
+monitoring/reports/
+monitoring/evidently_workspace*/
+monitoring/evidently_project_id*.txt
+
+# Monitoring environment
+.venv-monitoring/

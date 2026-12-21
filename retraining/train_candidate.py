@@ -42,7 +42,8 @@ def load_historical_training_data(
             f"Historical dataset tidak ditemukan: {path}"
         )
 
-    dataset_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        dataset_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
 
     df = pd.read_csv(path, encoding="utf-8")
 
@@ -78,30 +79,24 @@ def load_historical_training_data(
 
     df["Class"] = df["Class"].astype(int)
 
-    df = df.sort_values(
-        "Time",
-        kind="stable",
-    ).reset_index(drop=True)
+    if not df["Time"].is_monotonic_increasing:
+        df = df.sort_values("Time", kind="stable")
 
-    split_index = int(len(df) * 0.8)
-    training_df = df.iloc[:split_index].copy()
-
-    X = training_df.loc[:, MODEL_FEATURES].copy()
-
+    dataset_rows = len(df)
+    split_index = int(dataset_rows * 0.8)
+    training_df = df.iloc[:split_index]
+    # Preserve feature names and the same float64 values at this public boundary.
+    features = {}
     for column in MODEL_FEATURES:
-        X[column] = pd.to_numeric(X[column], errors="coerce")
-
-    if X.isna().any().any():
-        raise ValueError(
-            "Model features mengandung nilai kosong atau non-numeric."
-        )
-
-    if not np.isfinite(X.to_numpy(dtype=float)).all():
-        raise ValueError(
-            "Model features mengandung nilai non-finite."
-        )
-
-    y = training_df["Class"].astype(int)
+        values = pd.to_numeric(training_df[column], errors="coerce")
+        if values.isna().any():
+            raise ValueError("Model features mengandung nilai kosong atau non-numeric.")
+        if not np.isfinite(values.to_numpy(dtype=float)).all():
+            raise ValueError("Model features mengandung nilai non-finite.")
+        features[column] = values.to_numpy(copy=True)
+    X = pd.DataFrame(features, copy=False)
+    y = training_df["Class"].astype(int).reset_index(drop=True)
+    del df, training_df, values, features
 
     if y.nunique() != 2:
         raise ValueError(
@@ -111,9 +106,9 @@ def load_historical_training_data(
     metadata = {
         "source_dataset": str(path),
         "source_dataset_sha256": dataset_sha256,
-        "dataset_rows": int(len(df)),
-        "historical_training_rows": int(len(training_df)),
-        "replay_rows_reserved": int(len(df) - len(training_df)),
+        "dataset_rows": dataset_rows,
+        "historical_training_rows": split_index,
+        "replay_rows_reserved": dataset_rows - split_index,
         "historical_fraud_count": int(y.sum()),
         "historical_legitimate_count": int((y == 0).sum()),
         "feature_count": len(MODEL_FEATURES),
@@ -138,10 +133,6 @@ def train_candidate(
     Independent comparison holdout is never included in training.
     No model is registered or promoted.
     """
-    X_historical, y_historical, dataset_metadata = (
-        load_historical_training_data(dataset_path)
-    )
-
     has_logs = inference_log_paths is not None
     has_labels = actual_labels_path is not None
 
@@ -153,6 +144,7 @@ def train_candidate(
     if has_logs and not inference_log_paths:
         raise ValueError("Inference log tidak boleh berupa daftar kosong.")
 
+    prepared = None
     if has_logs:
         prepared = prepare_retraining_data(
             processed_dataset_path=dataset_path,
@@ -161,14 +153,28 @@ def train_candidate(
             replay_training_fraction=replay_training_fraction,
         )
 
+    return _fit_prepared_candidate(dataset_path, output_path, prepared)
+
+
+def _fit_prepared_candidate(dataset_path, output_path, prepared):
+    """Reuse the validated replay split while keeping the holdout separate."""
+    X_historical, y_historical, dataset_metadata = load_historical_training_data(dataset_path)
+    historical_rows = len(X_historical)
+    if prepared is not None:
+        if prepared["metadata"]["source_id"] != dataset_metadata["source_dataset_sha256"]:
+            raise ValueError("Dataset berubah setelah validasi replay.")
         X_replay = prepared["X_replay_train"]
         y_replay = prepared["y_replay_train"]
         replay_metadata = prepared["metadata"]
 
-        X = pd.concat(
-            [X_historical, X_replay],
-            ignore_index=True,
-        )
+        # RandomForestClassifier fits float32 features. Build one named matrix
+        # directly, after validation, without an intermediate float64 concat.
+        matrix = np.empty((historical_rows + len(X_replay), len(MODEL_FEATURES)),
+                          dtype=np.float32, order="F")
+        for i, feature in enumerate(MODEL_FEATURES):
+            matrix[:historical_rows, i] = X_historical[feature].to_numpy()
+            matrix[historical_rows:, i] = X_replay[feature].to_numpy()
+        X = pd.DataFrame(matrix, columns=MODEL_FEATURES, copy=False)
 
         y = pd.concat(
             [y_historical, y_replay],
@@ -224,12 +230,13 @@ def train_candidate(
             "Gabungan training data harus memiliki kelas 0 dan 1."
         )
 
+    del X_historical, y_historical
     model = RandomForestClassifier(**RANDOM_FOREST_PARAMS)
 
     print("Training candidate model...")
     print("Training mode:", training_mode)
     print("Training rows:", len(X))
-    print("Historical rows:", len(X_historical))
+    print("Historical rows:", historical_rows)
     print("Incoming labelled rows:", incoming_labelled_rows)
     print("Fraud rows:", int(y.sum()))
     print("Features:", len(MODEL_FEATURES))

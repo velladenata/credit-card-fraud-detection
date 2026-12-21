@@ -1,0 +1,17 @@
+# Jenkins lokal untuk demo. Python 3.11 dipasang terpisah dari Python sistem.
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM jenkins/jenkins:lts-jdk21
+
+USER root
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_NO_CACHE=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+COPY --from=uv /uv /usr/local/bin/uv
+COPY monitoring/requirements.txt /opt/replay-requirements.txt
+RUN uv venv --managed-python --python 3.11 /opt/replay \
+    && uv pip install --python /opt/replay/bin/python -r /opt/replay-requirements.txt 'httpx>=0.27,<1' \
+    && uv pip check --python /opt/replay/bin/python \
+    && chmod -R a+rX /opt/uv-python /opt/replay
+USER jenkins
+RUN git --version && /opt/replay/bin/python -c "import sys, evidently, pandas, httpx; assert sys.version_info[:2] == (3, 11); assert evidently.__version__ == '0.7.23'; print(sys.version, evidently.__version__, pandas.__version__, httpx.__version__)"

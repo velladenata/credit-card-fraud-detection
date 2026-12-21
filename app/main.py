@@ -1,5 +1,11 @@
-from fastapi import FastAPI, HTTPException
+import hashlib
+from io import BytesIO
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
+from datetime import datetime, timezone
+from time import perf_counter
+from .transaction_log import save_realtime_transaction
 import joblib
 import pandas as pd
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,11 +23,37 @@ app.add_middleware(
     allow_origins=["http://127.0.0.1:5500"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
+    expose_headers=["X-Model-Version"],
 )
 
 
 # Load model
-model = joblib.load("./models/fraud_detection_model.joblib")
+MODEL_PATH = (
+    # Menentukan lokasi model
+    Path(__file__).resolve().parents[1]
+    / "models"
+    / "fraud_detection_model.joblib"
+)
+
+
+def load_model_with_version(path: Path):
+    # Membaca seluruh isi file model dalam bentuk byte ke memori satu kali
+    model_bytes = path.read_bytes()
+
+    # Menghitung identitas model berdasarkan isi file nya
+    version = "sha256:" + hashlib.sha256(
+        model_bytes
+    ).hexdigest()
+
+    # Return modelnya
+    return joblib.load(BytesIO(model_bytes)), version
+
+
+# Simpan hasil nya
+# model: algoritma model
+# MODEL_VERSION: identitas artefak model
+model, MODEL_VERSION = load_model_with_version(MODEL_PATH)
+
 
 CLASSES = ["Not Fraud", "Fraud"]
 THRESHOLD = 0.5
@@ -121,29 +153,31 @@ def health():
 
 
 @app.post("/predict")
-def realtime_inference(transaction: Transaction):
-
+def realtime_inference(transaction: Transaction, response: Response):
+    received_at = datetime.now(timezone.utc).isoformat()
+    raw = transaction.model_dump()
+    start = perf_counter()
     try:
+        result = predict_transactions([raw])[0]
+    except (ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
-        # One transaction
-        data = [transaction.model_dump()]
-
-        # Prediction
-        results = predict_transactions(data)
-
-        return results[0]
-
-    except Exception as e:
+    # Waktu preprocessing dan prediksi, tanpa waktu menulis CSV.
+    result["inference_time_ms"] = round((perf_counter() - start) * 1000, 4)
+    try:
+        save_realtime_transaction(raw, result, received_at, MODEL_VERSION)
+    except (OSError, ValueError) as error:
         raise HTTPException(
-            status_code=400,
-            detail=str(e)
-        )
+            status_code=500, detail="Gagal mencatat transaksi real-time."
+        ) from error
+    response.headers["X-Model-Version"] = MODEL_VERSION
+    return result
 
 
 # BATCH INFERENCE
 
 @app.post("/predict/batch")
-def batch_inference(transactions: list[Transaction]):
+def batch_inference(transactions: list[Transaction], response: Response):
 
     try:
 
@@ -167,6 +201,8 @@ def batch_inference(transactions: list[Transaction]):
 
         # Batch prediction
         results = predict_transactions(data)
+        # Attach model version to response header
+        response.headers["X-Model-Version"] = MODEL_VERSION
 
         return {
             "total_transactions": len(results),

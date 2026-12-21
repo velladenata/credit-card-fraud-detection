@@ -1,0 +1,30 @@
+name: fraud-replay
+services:
+  jenkins:
+    build:
+      context: ..
+      dockerfile: jenkins-monitoring/Dockerfile.replay
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment:
+      FRAUD_API_URL: http://host.docker.internal:8000
+      REPLAY_ID: demo_001
+      RUNTIME_ROOT: /mnt/runtime
+      REPLAY_CSV: /mnt/processed/creditcard_processed.csv
+      DO_NOT_TRACK: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - type: bind
+        source: ../data/processed/creditcard_processed.csv
+        target: /mnt/processed/creditcard_processed.csv
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../runtime/demo_001
+        target: /mnt/runtime/demo_001
+        bind:
+          create_host_path: false
+volumes:
+  jenkins_home:
